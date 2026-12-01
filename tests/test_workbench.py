@@ -1,11 +1,13 @@
 import math
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from paste_catalog import PasteIdentityRequired, find_pastes, load_catalog, read_paste_csv, save_import
-from rf100 import Oven, RF100Error
+from rf100 import Oven, READ_TEMPERATURE, RF100Error
 from thermal_model import estimate_joint, sample_curve, seconds_above
 
 
@@ -82,6 +84,20 @@ class StopTests(unittest.TestCase):
         self.assertEqual([call.args[0].hex() for call in oven._exchange.call_args_list], [
             "a03401007a62", "a0350100ba33", "a0360100bac3",
         ])
+
+    def test_stop_recovers_a_session_that_ignores_fresh_link(self):
+        wire = Mock()
+        wire.write.side_effect = len
+        wire.read.side_effect = [bytes.fromhex(value) for value in (
+            "a1 38 02 00 26 a3 b4", "a0 34 01 e2 a6", "a0 35 01 72 a7", "a0 36 01 82 a7", "06 42 3f",
+        )]
+        serial_module = SimpleNamespace(Serial=Mock(return_value=wire), EIGHTBITS=8, PARITY_NONE="N", STOPBITS_ONE=1)
+        with patch.dict(sys.modules, {"serial": serial_module}):
+            with Oven("test", recover_link=True) as oven:
+                oven.stop_outputs()
+        self.assertEqual(wire.write.call_args_list[0].args[0], READ_TEMPERATURE)
+        self.assertEqual(wire.write.call_count, 5)
+        wire.close.assert_called_once()
 
 
 if __name__ == "__main__":

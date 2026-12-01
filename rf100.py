@@ -80,8 +80,9 @@ def auto_port(ports):
 class Oven:
     """One exclusive RF100 session for monitoring and stopping outputs."""
 
-    def __init__(self, port):
+    def __init__(self, port, *, recover_link=False):
         self.port = port
+        self.recover_link = recover_link
         self.connection = None
 
     def __enter__(self):
@@ -101,6 +102,14 @@ class Oven:
             raise RF100Error(f"Cannot open {self.port}: {exc}") from exc
 
         try:
+            if self.recover_link:
+                try:
+                    # During a USB interruption the RF100 can retain its PC session
+                    # and ignore Link. Check the existing session before opening a new one.
+                    self.temperature()
+                    return self
+                except RF100Error:
+                    self.connection.reset_input_buffer()
             if self._exchange(LINK, 1, "Link") != bytes((ACK,)):
                 raise RF100Error("Link reply was not ACK (0x06)")
         except BaseException:
@@ -251,7 +260,7 @@ def main(argv=None):
                 if match is None:
                     raise RF100Error("Select a port with --port. Use the ports command to list devices.")
                 port = match.device
-            with Oven(port) as oven:
+            with Oven(port, recover_link=args.command == "stop") as oven:
                 if args.command == "stop":
                     oven.stop_outputs()
                     print("Oven acknowledged heater 0, fan 0 and run disable.")

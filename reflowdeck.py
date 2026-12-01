@@ -270,8 +270,8 @@ class Workbench:
         self.demo_button = ttk.Button(connection, text="Demo", command=self.toggle_demo)
         self.demo_button.grid(row=0, column=4, padx=(8, 0))
         self.stop_button = ttk.Button(connection, text="Stop outputs", style="Stop.TButton",
-                                      command=self.request_stop_outputs, state="disabled")
-        if self.backend.can_stop_outputs:
+                                      command=self.request_stop_outputs)
+        if self.backend.open_stop_session:
             self.stop_button.grid(row=0, column=5, padx=(8, 0))
         ttk.Label(connection, textvariable=self.port_status, style="Quiet.TLabel").grid(
             row=1, column=1, columnspan=5, sticky="w", pady=(6, 0)
@@ -481,34 +481,47 @@ class Workbench:
             self.connect.configure(state="disabled")
             self.stop_button.configure(state="disabled")
             return
+        self.start_session()
+
+    def start_session(self, *, stop_only=False):
         chosen = self.port_value.get().strip()
         if not chosen:
             self.port_status.set("Select or enter a serial port first.")
             self.combo.focus_set()
             return
         device = next((port.device for port in self.ports if port.label == chosen), chosen)
-        self.trace_kind = "log"
-        self.reading_label.set("Oven sensor")
-        self.reset_trace()
+        if not stop_only:
+            self.trace_kind = "log"
+            self.reading_label.set("Oven sensor")
+            self.reset_trace()
         self.stop_requested.clear()
         self.cancel = Event()
         self.refresh_preview_button()
-        self.status.set("Connecting…")
+        self.status.set("Stopping outputs…" if stop_only else "Connecting…")
         self.port_status.set(f"Opening {device}  ·  {self.backend.serial_settings}")
-        self.connect.configure(text="Disconnect", state="normal")
-        for widget in (self.combo, self.rescan, self.demo_button, self.import_log):
+        self.connect.configure(text="Connect" if stop_only else "Disconnect", state="disabled" if stop_only else "normal")
+        for widget in (self.combo, self.rescan, self.demo_button, self.import_log, self.stop_button):
             widget.configure(state="disabled")
-        Thread(target=self.monitor, args=(device, self.cancel), daemon=True).start()
+        Thread(target=self.monitor, args=(device, self.cancel, stop_only), daemon=True).start()
 
     def request_stop_outputs(self):
+        if self.cancel is None:
+            self.start_session(stop_only=True)
+            return
         self.stop_requested.set()
         self.stop_button.configure(state="disabled")
         self.port_status.set("Waiting for the oven to acknowledge Stop…")
 
-    def monitor(self, device, cancel):
+    def monitor(self, device, cancel, stop_only):
         problem = None
+        stopped = False
+        open_session = self.backend.open_stop_session if stop_only else self.backend.open_session
         try:
-            with self.backend.open_session(device) as oven:
+            with open_session(device) as oven:
+                if stop_only:
+                    oven.stop_outputs()
+                    stopped = True
+                    return
                 self.events.put(("connected", device))
                 start = time.monotonic()
                 while True:
@@ -524,7 +537,7 @@ class Workbench:
         except (RF100Error, OSError) as exc:
             problem = str(exc)
         finally:
-            self.events.put(("finished", problem))
+            self.events.put(("finished", problem, stopped))
 
     def process_events(self):
         while True:
@@ -535,7 +548,7 @@ class Workbench:
             if event == "connected" and not self.cancel.is_set():
                 self.status.set("Connected")
                 self.port_status.set(f"Oven linked on {values[0]}  ·  {self.backend.serial_settings}")
-                if self.backend.can_stop_outputs:
+                if self.backend.open_stop_session:
                     self.stop_button.configure(state="normal")
             elif event == "outputs stopped" and not self.cancel.is_set():
                 self.port_status.set("Oven acknowledged heater 0, fan 0 and run disable.")
@@ -548,8 +561,8 @@ class Workbench:
                     self.root.destroy()
                     return
                 self.status.set("Disconnected")
-                self.port_status.set("Serial port released.")
-                self.stop_button.configure(state="disabled")
+                self.port_status.set("Oven acknowledged heater 0, fan 0 and run disable." if values[1] else "Serial port released.")
+                self.stop_button.configure(state="normal")
                 self.refresh_preview_button()
                 for widget in (self.combo, self.rescan, self.demo_button, self.import_log, self.connect):
                     widget.configure(state="normal")
@@ -564,6 +577,7 @@ class Workbench:
         self.demo_button.configure(text="End demo" if self.demo else "Demo")
         self.connect.configure(state="disabled" if self.demo else "normal")
         self.import_log.configure(state="disabled" if self.demo else "normal")
+        self.stop_button.configure(state="disabled" if self.demo else "normal")
         self.status.set("Demo  ·  simulated data" if self.demo else "Disconnected")
         if self.demo:
             self.trace_kind = "demo"
