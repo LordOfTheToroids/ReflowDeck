@@ -38,6 +38,7 @@ def frame(payload):
 UNLINK = frame(b"\x03\x00\x00")
 UNLINK_ACK = frame(bytes((ACK,)))
 READ_TEMPERATURE = frame(b"\xA1\x38\x02")
+OUTPUT_COMMANDS = {0x34: "Heater output", 0x35: "Fan output", 0x36: "Run enable"}
 
 
 def temperature_from_reply(reply):
@@ -77,7 +78,7 @@ def auto_port(ports):
 
 
 class Oven:
-    """One exclusive RF100 session. Only link, temperature and unlink are sent."""
+    """One exclusive RF100 session for monitoring and stopping outputs."""
 
     def __init__(self, port):
         self.port = port
@@ -123,6 +124,20 @@ class Oven:
 
     def temperature(self):
         return temperature_from_reply(self._exchange(READ_TEMPERATURE, 7, "Temperature query"))
+
+    def stop_outputs(self):
+        failures = []
+        for operation, name in OUTPUT_COMMANDS.items():
+            header = bytes((0xA0, operation, 1))
+            try:
+                reply = self._exchange(frame(header + b"\x00"), 5, name)
+                if reply != frame(header):
+                    raise RF100Error(f"{name} returned {reply.hex(' ')}")
+            except RF100Error as exc:
+                failures.append(str(exc))
+        if failures:
+            raise RF100Error("The oven did not acknowledge the whole stop sequence. Use its front-panel Stop. "
+                             + " / ".join(failures))
 
     def __exit__(self, error_type, error, traceback):
         try:
@@ -174,8 +189,7 @@ def decode_capture(path, tshark_path=None):
             except RF100Error:
                 label = "Temperature with missing/invalid reply"
         elif len(request) == 6 and request[0] == 0xA0 and frame(request[:4]) == request:
-            output_names = {0x34: "Heater output", 0x35: "Fan output", 0x36: "Run enable"}
-            output = output_names.get(request[1], f"Output command 0x{request[1]:02X}")
+            output = OUTPUT_COMMANDS.get(request[1], f"Output command 0x{request[1]:02X}")
             suffix = "" if rx == frame(request[:3]) else " (missing/invalid ACK)"
             label = f"{output} {request[3]}{suffix}"
         return number, timestamp, request, rx, label
@@ -203,6 +217,8 @@ def main(argv=None):
     read.add_argument("--port", help="serial port, for example /dev/ttyUSB0 or COM3")
     read.add_argument("--count", type=int, default=1, help="number of samples, or 0 to keep reading")
     read.add_argument("--csv", action="store_true", help="write CSV to standard output")
+    stop = commands.add_parser("stop", help="set heater and fan output to zero and disable PC run mode")
+    stop.add_argument("--port", help="serial port, for example /dev/ttyUSB0 or COM3")
     decode = commands.add_parser("decode", help="decode a device-only USBPcap trace with TShark")
     decode.add_argument("capture", type=Path)
     decode.add_argument("--tshark", help="path to the TShark executable")
@@ -227,7 +243,7 @@ def main(argv=None):
                         continue
                     writer.writerow((number, f"{stamp:.6f}", temperature))
         else:
-            if args.count < 0:
+            if args.command == "read" and args.count < 0:
                 parser.error("--count must be 0 or greater")
             port = args.port
             if port is None:
@@ -236,6 +252,10 @@ def main(argv=None):
                     raise RF100Error("Select a port with --port. Use the ports command to list devices.")
                 port = match.device
             with Oven(port) as oven:
+                if args.command == "stop":
+                    oven.stop_outputs()
+                    print("Oven acknowledged heater 0, fan 0 and run disable.")
+                    return 0
                 writer = csv.writer(sys.stdout, lineterminator="\n")
                 if args.csv:
                     writer.writerow(("timestamp", "temperature_c"))

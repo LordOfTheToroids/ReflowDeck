@@ -3,7 +3,10 @@ __pycache__/
 *.py[cod]
 *.pcap
 *.pcapng
-*.csv
+reflowdeck-log-*.csv
+reflowdeck-demo-*.csv
+reflowdeck-preview-*.csv
+rf100-vendor-run.csv
 *.exe
 *.msi
 *.dll
