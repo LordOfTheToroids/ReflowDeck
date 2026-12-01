@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.pcap
+*.pcapng
+*.csv
+*.exe
+*.msi
+*.dll
+config.ini
