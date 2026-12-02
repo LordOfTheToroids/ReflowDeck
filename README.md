@@ -4,6 +4,8 @@ ReflowDeck is a Linux-first desktop workbench for reflow ovens, starting with th
 
 The RF100 backend supports monitoring and **Stop outputs**. Use the oven panel or the Fortex application to run a heating cycle. [RF100 control status and backend design](docs/oven-backends.md)
 
+Open **Oven reference** for example stage temperatures by alloy and the RF100 front-panel limits. Use the paste library for a time-temperature curve for your exact product. [Fortex RF100 manual, page 16](https://docs.rs-online.com/a377/A700000009046816.pdf#page=16)
+
 ## Prebuilt downloads
 
 Download the archive for your platform and extract the complete `ReflowDeck` folder. Python and the paste catalog are included. [GitHub Releases](https://github.com/LordOfTheToroids/reflowdeck/releases)

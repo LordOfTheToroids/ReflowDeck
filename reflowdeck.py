@@ -258,7 +258,11 @@ class Workbench:
         title.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 15))
         title.columnconfigure(0, weight=1)
         ttk.Label(title, text="ReflowDeck", style="Title.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(title, textvariable=self.status, style="State.TLabel").grid(row=0, column=1, sticky="e")
+        if self.backend.stage_reference is not None:
+            ttk.Button(title, text="Oven reference", command=self.show_oven_reference).grid(
+                row=0, column=1, padx=(0, 14), sticky="e"
+            )
+        ttk.Label(title, textvariable=self.status, style="State.TLabel").grid(row=0, column=2, sticky="e")
 
         connection = ttk.Frame(main, style="Panel.TFrame", padding=(13, 11))
         connection.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 12))
@@ -364,6 +368,46 @@ class Workbench:
 
         ttk.Label(main, text="The paste curve describes the PCB temperature. Verify it on your board with a thermocouple.",
                   style="Muted.TLabel").grid(row=3, column=0, columnspan=2, sticky="w", pady=(11, 0))
+
+    def show_oven_reference(self):
+        reference = self.backend.stage_reference
+        if reference is None:
+            return None
+        dialog = self.root.children.get("oven_reference")
+        if dialog is not None:
+            dialog.deiconify()
+            dialog.lift()
+            return dialog
+
+        dialog = tk.Toplevel(self.root, name="oven_reference", background=PANEL)
+        dialog.title(f"{self.backend.name} reference")
+        dialog.transient(self.root)
+        dialog.bind("<Escape>", lambda _event: dialog.destroy())
+        content = ttk.Frame(dialog, style="Panel.TFrame", padding=16)
+        content.pack(fill="both", expand=True)
+        ttk.Label(content, text="Oven stage temperatures (°C)", style="Section.TLabel").pack(anchor="w")
+
+        table = ttk.Frame(content, style="Panel.TFrame")
+        table.pack(fill="x", pady=(6, 12))
+        for column in range(1, len(reference.columns)):
+            table.columnconfigure(column, weight=1)
+        for row, values in enumerate((reference.columns, *reference.rows)):
+            style = "Quiet.TLabel" if row == 0 else "Panel.TLabel"
+            for column, value in enumerate(values):
+                ttk.Label(table, text=value, style=style).grid(
+                    row=row, column=column, sticky="w" if column == 0 else "", padx=6, pady=4
+                )
+
+        for note in reference.notes:
+            ttk.Label(content, text=note, style="Quiet.TLabel", justify="left", wraplength=565).pack(
+                anchor="w", pady=(0, 5)
+            )
+
+        actions = ttk.Frame(content, style="Panel.TFrame")
+        actions.pack(fill="x", pady=(8, 0))
+        ttk.Button(actions, text="Open manual", command=lambda: webbrowser.open(reference.source)).pack(side="left")
+        ttk.Button(actions, text="Close", command=dialog.destroy).pack(side="right")
+        return dialog
 
     def refresh_ports(self):
         try:
@@ -739,6 +783,10 @@ def smoke_gui(profiles):
         root.update_idletasks()
         if not app.live_chart.estimate or app.status.get() != "Profile preview":
             raise ValueError("The desktop could not render a paste preview.")
+        reference = app.show_oven_reference()
+        root.update_idletasks()
+        if reference is None or reference.title() != "Fortex RF100 reference":
+            raise ValueError("The desktop could not open the RF100 reference.")
     finally:
         root.destroy()
 
