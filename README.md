@@ -34,7 +34,7 @@ py -m venv .venv
 .\.venv\Scripts\python.exe reflowdeck.py
 ```
 
-ReflowDeck preselects a single detected Prolific PL2303GT adapter (`067b:23a3`). Connect the powered oven while idle and close other applications holding the serial port. A successful RF100 reply confirms the link. Use **Demo** to try the interface without hardware.
+ReflowDeck preselects a single detected Prolific PL2303 adapter with USB ID `067b:23a3`. Connect the powered oven while idle and close other applications holding the serial port. A successful RF100 reply confirms the link. Use **Demo** to try the interface without hardware.
 
 ## Paste profiles
 
