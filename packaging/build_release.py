@@ -34,6 +34,14 @@ WINDOWS_COMPONENT_LICENSES = {
 }
 
 
+def download_notice(upstream):
+    with urlopen(upstream, timeout=30) as response:
+        contents = response.read(500_000)
+    if not contents.strip() or len(contents) == 500_000:
+        raise RuntimeError(f"Unexpected license response from {upstream}")
+    return contents
+
+
 def copy_notice(destination, candidates, upstream=None):
     for candidate in candidates:
         if candidate.is_file():
@@ -41,11 +49,14 @@ def copy_notice(destination, candidates, upstream=None):
             return
     if upstream is None:
         raise FileNotFoundError(f"Missing license notice for {destination.name}")
-    with urlopen(upstream, timeout=30) as response:
-        contents = response.read(500_000)
-    if not contents.strip() or len(contents) == 500_000:
-        raise RuntimeError(f"Unexpected license response for {destination.name}")
-    destination.write_bytes(contents)
+    destination.write_bytes(download_notice(upstream))
+
+
+def copy_source_notice(destination, upstream, expected):
+    header, ending, _ = download_notice(upstream).partition(b"*/")
+    if not ending or not header.startswith(b"/*") or expected not in header:
+        raise RuntimeError(f"Could not identify license header for {destination.name}")
+    destination.write_bytes(header + ending + b"\n")
 
 
 def installer_notice(name):
@@ -90,12 +101,16 @@ def add_notices(bundle, windows):
     pyinstaller_version = version("pyinstaller")
     serial_version = version("pyserial")
     python_prefix = Path(sys.base_prefix)
+    python_source = f"https://raw.githubusercontent.com/python/cpython/v{python_version}"
     if windows:
         # python.org's Windows LICENSE.txt also contains runtime component notices.
         copy_notice(notices / "CPython.txt", [python_prefix / "LICENSE.txt"])
     else:
         copy_notice(notices / "CPython.txt", [python_prefix / "LICENSE.txt", python_prefix / "LICENSE"],
-                    f"https://raw.githubusercontent.com/python/cpython/v{python_version}/LICENSE")
+                    f"{python_source}/LICENSE")
+    copy_notice(notices / "CPython-components.txt", [], f"{python_source}/Doc/license.rst")
+    copy_source_notice(notices / "HACL-star.txt", f"{python_source}/Modules/_hacl/Hacl_Hash_SHA2.c",
+                       b"HACL* Contributors")
     copy_notice(notices / "pySerial.txt", [],
                 f"https://raw.githubusercontent.com/pyserial/pyserial/v{serial_version}/LICENSE.txt")
     copy_notice(notices / "PyInstaller.txt", installer_notice("COPYING.txt"),
@@ -104,6 +119,9 @@ def add_notices(bundle, windows):
     readme = (
         f"CPython {python_version}\n"
         f"https://github.com/python/cpython/tree/v{python_version}\n\n"
+        "CPython-components.txt contains CPython's notices for incorporated software,\n"
+        "including the statically linked Linux libmpdec.\n"
+        "HACL-star.txt contains the license from the bundled hash implementation.\n\n"
         f"Tcl {tcl_version} and Tk {tk_version}\n"
         "https://www.tcl-lang.org/software/tcltk/\n\n"
         f"pySerial {serial_version}\nhttps://github.com/pyserial/pyserial/tree/v{serial_version}\n\n"
@@ -117,6 +135,11 @@ def add_notices(bundle, windows):
             url = f"https://raw.githubusercontent.com/{source}"
             copy_notice(notices / f"{component}.txt", [], url)
             readme += f"\n{component}\n{url}\n"
+    else:
+        version_tag = tcl_version.replace(".", "-")
+        tommath_url = f"https://raw.githubusercontent.com/tcltk/tcl/core-{version_tag}/libtommath/LICENSE"
+        copy_notice(notices / f"LibTomMath-for-Tcl-{tcl_version}.txt", [], tommath_url)
+        readme += f"\nLibTomMath in Tcl {tcl_version}\n{tommath_url}\n"
     (notices / "README.txt").write_bytes(readme.encode("utf-8"))
 
 
