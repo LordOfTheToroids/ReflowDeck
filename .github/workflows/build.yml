@@ -1,0 +1,134 @@
+name: Build and verify ReflowDeck
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reflowdeck-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  package:
+    name: Package ${{ matrix.platform }} x86-64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            runner: windows-2022
+            extension: zip
+          - platform: linux
+            runner: ubuntu-22.04
+            extension: tar.gz
+    env:
+      PACKAGE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Ubuntu desktop build dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tcl8.6 tk8.6 xvfb xauth xfonts-base
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.10'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            packaging/requirements-build.txt
+      - name: Install packaging tools
+        shell: bash
+        run: python -m pip install -r requirements.txt -r packaging/requirements-build.txt
+      - name: Run source tests
+        shell: bash
+        run: |
+          python -m unittest discover -s tests
+          python reflowdeck.py --self-test
+      - name: Build and test archive
+        shell: bash
+        run: |
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          build=(python packaging/build_release.py --version "$PACKAGE_VERSION" --output-dir dist --verify-gui)
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a "${build[@]}"
+          else
+            "${build[@]}"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ReflowDeck-${{ matrix.platform }}-x86_64
+          path: dist/ReflowDeck-${{ env.PACKAGE_VERSION }}-${{ matrix.platform }}-x86_64.${{ matrix.extension }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  ubuntu-compatibility:
+    name: Smoke-test Linux package on Ubuntu 24.04
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ReflowDeck-linux-x86_64
+          path: release-files
+      - name: Run extracted package
+        shell: bash
+        run: |
+          uname -r
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libtk8.6 xvfb xauth xfonts-base
+          tar -xzf release-files/ReflowDeck-*-linux-x86_64.tar.gz
+          export REFLOWDECK_DATA_DIR="$RUNNER_TEMP/reflowdeck-smoke"
+          ./ReflowDeck/ReflowDeck --self-test
+          xvfb-run -a ./ReflowDeck/ReflowDeck --smoke-gui
+
+  release:
+    name: Publish tagged preview release
+    needs: [package, ubuntu-compatibility]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ReflowDeck-*-x86_64
+          merge-multiple: true
+          path: release-files
+      - name: Publish both archives and checksums
+        shell: bash
+        working-directory: release-files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archives=("ReflowDeck-$GITHUB_REF_NAME-linux-x86_64.tar.gz" "ReflowDeck-$GITHUB_REF_NAME-windows-x86_64.zip")
+          sha256sum "${archives[@]}" > SHA256SUMS
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' > existing-release; then
+            if [ "$(cat existing-release)" = false ]; then
+              repo_api="repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME"
+              gh api "$repo_api" --jq '.assets[].name' | sort > existing-assets
+              printf '%s\n' "${archives[@]}" SHA256SUMS | sort > expected-assets
+              diff -u expected-assets existing-assets
+              gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --output - | diff -u SHA256SUMS -
+              exit 0
+            fi
+            echo 'A draft already exists for this tag. Review its assets before publishing.' >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" "${archives[@]}" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "ReflowDeck $GITHUB_REF_NAME" \
+            --generate-notes --prerelease

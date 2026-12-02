@@ -52,11 +52,15 @@ def find_pastes(pastes, search):
     return [entry[-1] for entry in sorted(matched, key=lambda entry: entry[:3])]
 
 
+def load_bundled_catalog(path=None):
+    path = path or Path(__file__).with_name("paste_profiles.json")
+    with path.open(encoding="utf-8") as source:
+        return json.load(source)
+
+
 def load_catalog(bundled=None, database=None):
-    bundled = bundled or Path(__file__).with_name("paste_profiles.json")
     database = database or data_directory() / "pastes.sqlite3"
-    with bundled.open(encoding="utf-8") as source:
-        catalog = {paste_key(paste): paste for paste in json.load(source)}
+    catalog = {paste_key(paste): paste for paste in load_bundled_catalog(bundled)}
     if database.is_file():
         with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
             ready = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pastes'").fetchone()

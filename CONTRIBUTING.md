@@ -2,7 +2,7 @@
 
 The shared catalog is `paste_profiles.json`. Each record describes a manufacturer’s exact part number, its solder alloy, a public source, and a board-temperature curve. A manufacturer graph can be represented by a small number of approximate waypoints. Describe approximations in `summary` and link to the relevant datasheet page.
 
-Add only data you have permission to share. Cite public manufacturer documents and identify the temperature and time units. Use original descriptions and plot your own numeric waypoints. A board trace from a particular oven or assembly belongs in a lab record and can be shared separately with its measurement conditions.
+Add only data you have permission to share. Cite public manufacturer documents, identify the temperature and time units, and use original descriptions. Identify curves constructed from a supplier’s process window as examples in `summary`. A board trace from a particular oven or assembly belongs in a lab record with its measurement conditions. The project’s MIT license covers original software and prose. Manufacturer references carry the applicable rights of their owners.
 
 ## JSON record
 

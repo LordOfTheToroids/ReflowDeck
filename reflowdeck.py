@@ -1,11 +1,14 @@
 """ReflowDeck desktop serial monitor and solder-paste library."""
 
+import argparse
 import csv
 import math
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from queue import Empty, Queue
 import sqlite3
+import sys
 from threading import Event, Thread
 import time
 import tkinter as tk
@@ -13,10 +16,10 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import webbrowser
 
 from oven_backends import RF100
-from rf100 import RF100Error
+from rf100 import RF100Error, temperature_from_reply
 from paste_catalog import (
-    PasteIdentityRequired, exact_paste_match, find_pastes, load_catalog,
-    read_paste_csv, save_import, search_key,
+    PasteIdentityRequired, exact_paste_match, find_pastes, load_bundled_catalog,
+    load_catalog, paste_key, read_paste_csv, save_import, search_key,
 )
 from thermal_model import estimate_joint, sample_curve, seconds_above
 
@@ -164,7 +167,7 @@ class PasteDetailsDialog(simpledialog.Dialog):
 
 
 class Workbench:
-    def __init__(self, root, backend=RF100):
+    def __init__(self, root, backend=RF100, *, pastes=None):
         self.root = root
         self.backend = backend
         root.title("ReflowDeck")
@@ -174,7 +177,7 @@ class Workbench:
         root.protocol("WM_DELETE_WINDOW", self.close)
 
         self.ports = []
-        self.pastes = load_catalog()
+        self.pastes = load_catalog() if pastes is None else pastes
         self.results = []
         self.selected_paste = None
         self.preview_paste = None
@@ -698,7 +701,60 @@ class Workbench:
             self.status.set("Disconnecting…")
 
 
-def main():
+def self_test():
+    import serial
+    from serial.tools import list_ports
+
+    profiles = load_bundled_catalog()
+    keys = {paste_key(profile) for profile in profiles}
+    if not keys or len(keys) != len(profiles):
+        raise ValueError("The bundled paste catalog is empty or contains duplicate parts.")
+    for profile in profiles:
+        curve = profile["curve"]
+        if len(curve) < 2 or any(a[0] >= b[0] for a, b in zip(curve, curve[1:])):
+            raise ValueError(f"Invalid bundled curve for {profile['part']}.")
+    if temperature_from_reply(bytes.fromhex("a1 38 02 00 26 a3 b4")) != 38:
+        raise ValueError("The RF100 temperature decoder failed its self-test.")
+    estimate = estimate_joint([(0, 100), (20, 100)], 20, initial_c=20)[-1][1]
+    if not math.isclose(estimate, 100 - 80 / math.e):
+        raise ValueError("The joint model failed its self-test.")
+    with sqlite3.connect(":memory:") as database:
+        if database.execute("SELECT 1").fetchone() != (1,):
+            raise ValueError("The bundled SQLite runtime failed its self-test.")
+    if not callable(serial.Serial) or not callable(list_ports.comports):
+        raise ValueError("The serial runtime is unavailable.")
+    tcl_version = tk.Tcl().eval("info patchlevel")
+    if sys.stdout is not None:
+        print(f"ReflowDeck self-test passed with Tcl {tcl_version} and {len(profiles)} paste profiles.")
+    return profiles
+
+
+def smoke_gui(profiles):
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        app = Workbench(root, replace(RF100, find_ports=lambda: []), pastes=profiles)
+        app.search.set(profiles[0]["part"])
+        app.preview_curve()
+        root.update_idletasks()
+        if not app.live_chart.estimate or app.status.get() != "Profile preview":
+            raise ValueError("The desktop could not render a paste preview.")
+    finally:
+        root.destroy()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--self-test", action="store_true", help="check the bundled runtimes without opening the desktop")
+    checks.add_argument("--smoke-gui", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    if args.self_test or args.smoke_gui:
+        profiles = self_test()
+        if args.smoke_gui:
+            smoke_gui(profiles)
+        return 0
+
     root = tk.Tk()
     try:
         Workbench(root)

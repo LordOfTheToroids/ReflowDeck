@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from paste_catalog import PasteIdentityRequired, find_pastes, load_catalog, read_paste_csv, save_import
+from paste_catalog import PasteIdentityRequired, find_pastes, load_bundled_catalog, load_catalog, read_paste_csv, save_import
 from rf100 import Oven, READ_TEMPERATURE, RF100Error
 from thermal_model import estimate_joint, sample_curve, seconds_above
 
@@ -33,6 +33,21 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(matches[0]["curve"], [[0, 25], [60, 150]])
         save_import(profiles, self.database)
         self.assertEqual(len(find_pastes(load_catalog(database=self.database), "a-1")), 1)
+
+    def test_exact_chip_quik_part_numbers_resolve_to_the_right_alloy(self):
+        profiles = load_bundled_catalog()
+        for part, threshold, peak in (
+            ("SMD291AX50T3", 183, 235),
+            ("SMD291SNL50T3", 217, 249),
+            ("TS391SNL10", 217, 249),
+            ("TS391LT10", 138, 165),
+        ):
+            with self.subTest(part=part):
+                exact = find_pastes(profiles, part)[0]
+                self.assertEqual(exact["part"], part)
+                self.assertEqual(exact["threshold_c"], threshold)
+                self.assertEqual(max(temperature for _, temperature in exact["curve"]), peak)
+        self.assertEqual(find_pastes(profiles, "Chipquick TS391SNL10")[0]["part"], "TS391SNL10")
 
     def test_bulk_csv_can_use_decimal_comma(self):
         path = self.csv(

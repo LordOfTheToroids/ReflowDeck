@@ -4,7 +4,16 @@ ReflowDeck is a Linux-first desktop workbench for reflow ovens, starting with th
 
 The RF100 backend supports monitoring and **Stop outputs**. Use the oven panel or the Fortex application to run a heating cycle. [RF100 control status and backend design](docs/oven-backends.md)
 
-## Run on Linux
+## Prebuilt downloads
+
+Download the archive for your platform and extract the complete `ReflowDeck` folder. Python and the paste catalog are included. [GitHub Releases](https://github.com/LordOfTheToroids/reflowdeck/releases)
+
+- **Windows x64.** Open `ReflowDeck.exe` in the extracted folder.
+- **Ubuntu x86-64.** Open a terminal in the extracted folder and run `./ReflowDeck`. Ubuntu 22.04 and 24.04 are the release build and compatibility targets. Run it from a desktop session.
+
+Use **Demo** to check the desktop and charts before connecting the oven. Regular pushes produce testable archives in GitHub Actions. A version tag produces a prerelease with both platforms and a `SHA256SUMS` file. [Build runs](https://github.com/LordOfTheToroids/reflowdeck/actions)
+
+## Run from source on Linux
 
 On Debian or Ubuntu, install Python’s Tk and virtual-environment packages. Then run the app from this folder.
 
@@ -17,7 +26,7 @@ python3 -m venv .venv
 
 Linux typically exposes the Prolific cable as `/dev/ttyUSB0`. If port access fails, check the device’s group with `ls -l /dev/ttyUSB0`. On Debian or Ubuntu it is commonly `dialout`. For a device owned by that group, use `sudo usermod -aG dialout "$USER"` and sign out and back in. [Linux USB serial documentation](https://www.kernel.org/doc/html/v6.6/usb/usb-serial.html)
 
-## Run on Windows
+## Run from source on Windows
 
 ```powershell
 py -m venv .venv
@@ -30,6 +39,8 @@ ReflowDeck preselects a single detected Prolific PL2303GT adapter (`067b:23a3`).
 ## Paste profiles
 
 Search the exact part number on the paste label. A unique match loads its reference curve. If an alloy search returns multiple products, select the exact paste. The bundled references link to the manufacturer pages in `paste_profiles.json`. The points approximate the examples where the source publishes a plotted curve.
+
+The catalog includes Chip Quik **SMD291AX50T3**, **SMD291SNL50T3**, and **TS391SNL10**, plus reference entries for other SAC305, leaded, and low-temperature products. The summary identifies curves that ReflowDeck constructed from a published process window.
 
 Use **Import CSV** to add curves to your local library. A two-column export asks for the manufacturer and part number. A catalog CSV with those columns imports several products together. Imports persist between launches and are labelled in search results. The shared catalog uses JSON. [CSV and JSON formats](CONTRIBUTING.md)
 
@@ -68,3 +79,7 @@ The desktop app and serial link were tested with a real RF100 on Windows. On Ubu
 - BMecke’s `reflow-oven-gui` has autodetection, profiles and a simulator. Its documented supported controller is the Beta Layout Reflow Kit V3 PRO. [Source](https://github.com/BMecke/reflow-oven-gui)
 - T-962 ReflowOS is alternative firmware for the T-962 with a serial API and profile import/export. [Source](https://github.com/Lexithean/T-962_ReflowOS)
 - picoReflow is a Raspberry Pi-based controller for ovens with direct access to their sensors and outputs. [Source](https://github.com/apollo-ng/picoReflow)
+
+## License and sources
+
+The original ReflowDeck software and documentation use MIT. Manufacturer names and referenced data sheet material carry the applicable rights of their owners. Prebuilt archives include notices for the bundled runtime components. [MIT license](LICENSE) · [Paste catalog sources](DATA-NOTICE.md)
