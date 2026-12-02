@@ -21,6 +21,17 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r"(?:v\d+\.\d+\.\d+(?:-[a-zA-Z0-9][a-zA-Z0-9.-]*)?|dev-\d+)")
+WINDOWS_PYTHON = "3.14.10"
+# CPython's PCbuild/get_externals.bat and the matching Tcl binary's dependencies.
+WINDOWS_COMPONENT_LICENSES = {
+    "OpenSSL-3.5.9": "openssl/openssl/openssl-3.5.9/LICENSE.txt",
+    "LibTomMath-for-Tcl-9.0.4": "python/cpython-source-deps/tcl-9.0.4.0/libtommath/LICENSE",
+    "zlib-1.3.2": "madler/zlib/v1.3.2/LICENSE",
+    "zlib-ng-2.2.4": "zlib-ng/zlib-ng/2.2.4/LICENSE.md",
+    "mpdecimal-4.0.0": "python/cpython-source-deps/mpdecimal-4.0.0/COPYRIGHT.txt",
+    "liblzma-5.2.5": "tukaani-project/xz/v5.2.5/COPYING",
+    "Zstandard-1.5.7": "facebook/zstd/v1.5.7/LICENSE",
+}
 
 
 def copy_notice(destination, candidates, upstream=None):
@@ -100,6 +111,12 @@ def add_notices(bundle, windows):
         f"https://github.com/pyinstaller/pyinstaller/tree/v{pyinstaller_version}\n\n"
         "SQLite, through Python's sqlite3 module\nhttps://www.sqlite.org/copyright.html\n"
     )
+    if windows:
+        readme += "\nThe Windows CPython notice includes bzip2 and libffi.\n"
+        for component, source in WINDOWS_COMPONENT_LICENSES.items():
+            url = f"https://raw.githubusercontent.com/{source}"
+            copy_notice(notices / f"{component}.txt", [], url)
+            readme += f"\n{component}\n{url}\n"
     (notices / "README.txt").write_bytes(readme.encode("utf-8"))
 
 
@@ -139,6 +156,9 @@ def build(args):
         raise SystemExit("Build on Windows or Linux")
     if struct.calcsize("P") != 8 or platform.machine().lower() not in {"amd64", "x86_64"}:
         raise SystemExit("Use a native x86-64 operating system and Python interpreter")
+    if windows and platform.python_version() != WINDOWS_PYTHON:
+        raise SystemExit(f"Build the Windows archive with python.org CPython {WINDOWS_PYTHON}. "
+                         "Review the bundled component licenses when changing this pin.")
     if not VERSION.fullmatch(args.version):
         raise SystemExit("Use a version such as v0.1.0, v0.1.0-rc.1 or dev-123")
 

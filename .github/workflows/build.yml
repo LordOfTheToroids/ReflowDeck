@@ -62,6 +62,7 @@ jobs:
           export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
           build=(python packaging/build_release.py --version "$PACKAGE_VERSION" --output-dir dist --verify-gui)
           if [ "$RUNNER_OS" = Linux ]; then
+            uname -r
             xvfb-run -a "${build[@]}"
           else
             "${build[@]}"
