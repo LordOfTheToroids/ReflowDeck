@@ -43,22 +43,28 @@ def installer_notice(name):
 
 
 def tcl_tk_notices(bundle, notices, windows):
-    interpreter = tkinter.Tcl()
-    tcl_version = interpreter.eval("info patchlevel")
-    tcl_library = Path(interpreter.eval("info library"))
-    tk_script = bundle / "_internal" / "_tk_data" / "tk.tcl"
-    tk_match = re.search(r"^\s*package require -exact Tk\s+([0-9.]+)",
-                         tk_script.read_text(encoding="utf-8"), re.M | re.I)
-    if tk_match is None:
-        raise RuntimeError("Could not identify bundled Tk version")
-    tk_version = tk_match[1]
+    tcl_version = tkinter.Tcl().eval("info patchlevel")
+    if windows:
+        # Official Windows CPython can embed Tk's scripts inside the DLL.
+        window = tkinter.Tk()
+        try:
+            window.withdraw()
+            tk_version = str(window.getvar("tk_patchLevel"))
+        finally:
+            window.destroy()
+    else:
+        tk_script = bundle / "_internal" / "_tk_data" / "tk.tcl"
+        tk_match = re.search(r"^\s*package require -exact Tk\s+([0-9.]+)",
+                             tk_script.read_text(encoding="utf-8"), re.M | re.I)
+        if tk_match is None:
+            raise RuntimeError("Could not identify bundled Tk version")
+        tk_version = tk_match[1]
 
     for name, runtime_version in (("tcl", tcl_version), ("tk", tk_version)):
         if windows:
             target = notices / f"{name}-{runtime_version}.txt"
             version_tag = runtime_version.replace(".", "-")
-            runtime_library = tcl_library if name == "tcl" else tcl_library.with_name(f"tk{tkinter.TkVersion}")
-            copy_notice(target, [runtime_library / "license.terms"],
+            copy_notice(target, [],
                         f"https://raw.githubusercontent.com/tcltk/{name}/core-{version_tag}/license.terms")
         else:
             for package in (f"lib{name}8.6", f"{name}8.6"):
